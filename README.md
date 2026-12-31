@@ -13,7 +13,7 @@ A lightweight native macOS tool that turns images into app icons, built for Appl
 - **形状**：macOS 27 / 满版 / 圆形 / 直角。
 - **填充方式**：填充（等比裁切）/ 适应（完整显示）。
 - **缩放**：50% – 200%，滑块默认居中在 100%；缩小会在图标内留出圆角画框，放大则居中裁切。
-- **位置**：支持上下左右移动图片，可用「位置」里的水平 / 垂直两个滑块调整，也可以直接在预览图上拖动，一键重置。
+- **位置**：支持上下左右移动图片，可用「位置」里的水平 / 垂直两个滑块调整，也可以直接在预览图上拖动，或用键盘方向键微调（每次 1%，按住 Shift 为 5%），一键重置。
 - **背景**：透明 / 纯色 / 渐变（顶部色 + 底部色，可调透明度）。
 - **玻璃质感**：可单独关闭高光与投影。
 - **实时预览**：1024 主图 + 16 / 32 / 64 / 128 多尺寸预览。
@@ -95,7 +95,7 @@ A lightweight native macOS utility that turns images into app icons, designed fo
 - **Shapes**: macOS 27 / Full Bleed / Circle / Square.
 - **Content mode**: Fill (aspect-fill crop) / Fit (show entire image).
 - **Zoom**: 50%–200%, with 100% centered on the slider; shrinking adds a rounded inner frame, enlarging crops around the center.
-- **Position**: move the image up, down, left and right with the horizontal / vertical sliders, or drag directly on the preview; one-click Reset.
+- **Position**: move the image up, down, left and right with the horizontal / vertical sliders, drag directly on the preview, or nudge with the arrow keys (1% per press, hold Shift for 5%); one-click Reset.
 - **Background**: Transparent / Solid / Gradient (top and bottom colors with adjustable opacity).
 - **Glass finish**: toggle the highlights and shadow on or off.
 - **Live preview**: 1024 master preview plus 16 / 32 / 64 / 128 thumbnails.

@@ -58,7 +58,7 @@ final class L10n {
         "水平": "Horizontal",
         "垂直": "Vertical",
         "重置": "Reset",
-        "也可直接在预览图上拖动": "You can also drag directly on the preview",
+        "可直接在预览图上拖动，或用方向键移动（Shift 加速）": "Drag on the preview, or use the arrow keys (hold Shift for larger steps)",
         // 背景与玻璃
         "背景": "Background",
         "透明": "Transparent",

@@ -6,6 +6,7 @@ struct ContentView: View {
     @EnvironmentObject private var model: IconModel
     private let l10n = L10n.shared
     @State private var panBase: (x: Double, y: Double)?
+    @State private var keyMonitor: Any?
 
     /// 预览区边长（pt），与下方缩略图网格同宽
     private let previewSize: CGFloat = 400
@@ -38,6 +39,8 @@ struct ContentView: View {
         .onDrop(of: [.fileURL], isTargeted: $model.isTargeted) { providers in
             handleDrop(providers)
         }
+        .onAppear { installKeyMonitor() }
+        .onDisappear { removeKeyMonitor() }
     }
 
     // MARK: - 左侧预览
@@ -55,7 +58,7 @@ struct ContentView: View {
                         .aspectRatio(contentMode: .fit)
                         .frame(width: previewSize, height: previewSize)
                         .gesture(panGesture)
-                        .help(l10n.s("也可直接在预览图上拖动"))
+                        .help(l10n.s("可直接在预览图上拖动，或用方向键移动（Shift 加速）"))
                 } else {
                     emptyState
                 }
@@ -225,9 +228,10 @@ struct ContentView: View {
                             )
                         )
                     }
-                    Text(l10n.s("也可直接在预览图上拖动"))
+                    Text(l10n.s("可直接在预览图上拖动，或用方向键移动（Shift 加速）"))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -320,6 +324,51 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 46, alignment: .trailing)
         }
+    }
+
+    // MARK: - 键盘方向键移动
+
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        let currentModel = model
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated {
+                Self.handleArrowKey(event, model: currentModel) ? nil : event
+            }
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+    }
+
+    /// 方向键移动图片：← 左移，→ 右移，↑ 上移，↓ 下移；每次 1%，按住 Shift 为 5%。
+    /// 仅在本应用主窗口为当前按键窗口且有图片时生效，不拦截保存/打开面板与带修饰键的系统快捷键。
+    @MainActor
+    private static func handleArrowKey(_ event: NSEvent, model: IconModel) -> Bool {
+        guard model.source != nil,
+              let window = event.window,
+              window.isMainWindow,
+              window == NSApp.keyWindow else { return false }
+        let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+        if !event.modifierFlags.intersection(blocked).isEmpty { return false }
+        if let responder = window.firstResponder, responder is NSTextView { return false }
+
+        let step: Double = event.modifierFlags.contains(.shift) ? 0.05 : 0.01
+        var dx = 0.0, dy = 0.0
+        switch event.keyCode {
+        case 123: dx = -step   // ←
+        case 124: dx = step    // →
+        case 125: dy = step    // ↓
+        case 126: dy = -step   // ↑
+        default: return false
+        }
+        model.settings.offsetX = IconGeometry.clampedPan((model.settings.offsetX + dx) * 1000).rounded() / 1000
+        model.settings.offsetY = IconGeometry.clampedPan((model.settings.offsetY + dy) * 1000).rounded() / 1000
+        return true
     }
 
     /// 缩放值 → 滑块位置（-1...1）：100% 对应 0（正中），50% 对应 -1，200% 对应 +1

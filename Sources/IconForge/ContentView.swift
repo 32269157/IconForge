@@ -331,10 +331,37 @@ struct ContentView: View {
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
         let currentModel = model
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated {
-                Self.handleArrowKey(event, model: currentModel) ? nil : event
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak currentModel] event in
+            // 先取出纯值，避免把 NSEvent 带进主线程隔离闭包
+            let keyCode = event.keyCode
+            let shift = event.modifierFlags.contains(.shift)
+            let blocked = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+            let windowNumber = event.window?.windowNumber ?? -1
+            let windowIsMain = event.window?.isMainWindow ?? false
+            let isEditing = event.window?.firstResponder is NSTextView
+            let handled = MainActor.assumeIsolated {
+                guard let currentModel,
+                      currentModel.source != nil,
+                      !blocked, !isEditing, windowIsMain,
+                      let keyWindow = NSApp.keyWindow,
+                      keyWindow.windowNumber == windowNumber else { return false }
+                let step: Double = shift ? 0.05 : 0.01
+                var dx = 0.0, dy = 0.0
+                switch keyCode {
+                case 123: dx = -step   // ← 左移
+                case 124: dx = step    // → 右移
+                case 125: dy = step    // ↓ 下移
+                case 126: dy = -step   // ↑ 上移
+                default: return false
+                }
+                // 一次赋值同时更新两个轴，界面百分比 / 滑块 / 预览保持同步
+                var updated = currentModel.settings
+                updated.offsetX = (IconGeometry.clampedPan(updated.offsetX + dx) * 1000).rounded() / 1000
+                updated.offsetY = (IconGeometry.clampedPan(updated.offsetY + dy) * 1000).rounded() / 1000
+                currentModel.settings = updated
+                return true
             }
+            return handled ? nil : event
         }
     }
 
@@ -343,32 +370,6 @@ struct ContentView: View {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
-    }
-
-    /// 方向键移动图片：← 左移，→ 右移，↑ 上移，↓ 下移；每次 1%，按住 Shift 为 5%。
-    /// 仅在本应用主窗口为当前按键窗口且有图片时生效，不拦截保存/打开面板与带修饰键的系统快捷键。
-    @MainActor
-    private static func handleArrowKey(_ event: NSEvent, model: IconModel) -> Bool {
-        guard model.source != nil,
-              let window = event.window,
-              window.isMainWindow,
-              window == NSApp.keyWindow else { return false }
-        let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
-        if !event.modifierFlags.intersection(blocked).isEmpty { return false }
-        if let responder = window.firstResponder, responder is NSTextView { return false }
-
-        let step: Double = event.modifierFlags.contains(.shift) ? 0.05 : 0.01
-        var dx = 0.0, dy = 0.0
-        switch event.keyCode {
-        case 123: dx = -step   // ←
-        case 124: dx = step    // →
-        case 125: dy = step    // ↓
-        case 126: dy = -step   // ↑
-        default: return false
-        }
-        model.settings.offsetX = IconGeometry.clampedPan((model.settings.offsetX + dx) * 1000).rounded() / 1000
-        model.settings.offsetY = IconGeometry.clampedPan((model.settings.offsetY + dy) * 1000).rounded() / 1000
-        return true
     }
 
     /// 缩放值 → 滑块位置（-1...1）：100% 对应 0（正中），50% 对应 -1，200% 对应 +1

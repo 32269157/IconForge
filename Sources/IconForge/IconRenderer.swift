@@ -97,11 +97,78 @@ enum IconRenderer {
     static func renderMaster(image: CGImage, settings: IconSettings) -> Bitmap {
         if settings.shape == .mac27 || settings.shape == .fullBleed,
            let art = bakeArtwork(image: image, settings: settings),
-           isFullyOpaque(art),
-           let systemIcon = SystemIconRenderer.render(artwork: art, specular: settings.gloss) {
+           let systemArt = systemArtwork(art, settings: settings),
+           let systemIcon = SystemIconRenderer.render(artwork: systemArt, specular: settings.gloss) {
             return settings.shape == .fullBleed ? systemIcon : placeInMacGrid(systemIcon)
         }
         return renderProcedural(image: image, settings: settings)
+    }
+
+    /// 系统引擎要求美术稿铺满 1024 画布。
+    /// 素材本身带透明像素（例如自带透明圆角的 PNG）且背景为透明时，用最近的不透明像素颜色向四周补齐，
+    /// 这样仍走系统引擎，不会退回手写着色管线（旧管线的高光呈珠串状、边缘有台阶感）。
+    /// 透明背景 + 缩小（缩放 < 100%）保留“透明画框”语义，继续走手写管线。
+    private static func systemArtwork(_ art: Bitmap, settings: IconSettings) -> Bitmap? {
+        if isFullyOpaque(art) { return art }
+        guard settings.background == .transparent, settings.zoom >= 0.999 else { return nil }
+        return fillTransparentPixels(art)
+    }
+
+    /// 把 bbox 内透明的像素用最近的不透明像素颜色补齐成完全不透明（先横向、再纵向扫描）
+    private static func fillTransparentPixels(_ art: Bitmap) -> Bitmap? {
+        let w = art.width, h = art.height
+        var pixels = art.pixels
+        let opaqueThreshold: UInt8 = 250
+        var known = [Bool](repeating: false, count: w * h)
+        var any = false
+        for i in 0..<(w * h) where pixels[i * 4 + 3] >= opaqueThreshold {
+            known[i] = true
+            any = true
+        }
+        guard any else { return nil }
+
+        @inline(__always)
+        func spread(from src: Int, to dst: Int) {
+            let s = src * 4, d = dst * 4
+            pixels[d] = pixels[s]
+            pixels[d + 1] = pixels[s + 1]
+            pixels[d + 2] = pixels[s + 2]
+            pixels[d + 3] = 255
+        }
+
+        // 横向：每行从左、右两侧向透明区域延伸
+        for y in 0..<h {
+            let row = y * w
+            var last = -1
+            for x in 0..<w {
+                let idx = row + x
+                if known[idx] { last = idx }
+                else if last >= 0 { spread(from: last, to: idx); known[idx] = true }
+            }
+            last = -1
+            for x in stride(from: w - 1, through: 0, by: -1) {
+                let idx = row + x
+                if known[idx] { last = idx }
+                else if last >= 0 { spread(from: last, to: idx); known[idx] = true }
+            }
+        }
+        // 纵向：处理整行透明的区域
+        for x in 0..<w {
+            var last = -1
+            for y in 0..<h {
+                let idx = y * w + x
+                if known[idx] { last = idx }
+                else if last >= 0 { spread(from: last, to: idx); known[idx] = true }
+            }
+            last = -1
+            for y in stride(from: h - 1, through: 0, by: -1) {
+                let idx = y * w + x
+                if known[idx] { last = idx }
+                else if last >= 0 { spread(from: last, to: idx); known[idx] = true }
+            }
+        }
+        for i in 0..<(w * h) { pixels[i * 4 + 3] = 255 }
+        return Bitmap(width: w, height: h, pixels: pixels)
     }
 
     /// 烘焙铺满 1024 画布的平面美术稿（背景 + 图片，不含圆角遮罩 / 高光 / 投影）

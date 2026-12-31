@@ -18,13 +18,13 @@ struct IconForgeApp: App {
             ContentView()
                 .environmentObject(model)
         }
-        .defaultSize(width: 980, height: 700)
+        .defaultSize(width: 980, height: 720)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("选择图片…") { model.openPanel() }
+                Button(L10n.shared.s("选择图片…")) { model.openPanel() }
                     .keyboardShortcut("o", modifiers: .command)
-                Button("导出 .icns…") { model.exportICNS() }
+                Button(L10n.shared.s("导出 .icns…")) { model.exportICNS() }
                     .keyboardShortcut("e", modifiers: .command)
                     .disabled(model.source == nil)
             }
@@ -48,8 +48,7 @@ final class IconModel: ObservableObject {
     @Published private(set) var preview: CGImage?
     @Published private(set) var thumbs: [Thumb] = []
     @Published var isTargeted = false
-    @Published var message: String?
-    @Published var isError = false
+    @Published var notice: Notice?
 
     let thumbSizes = [16, 32, 64, 128]
     @Published private(set) var isRendering = false
@@ -59,12 +58,14 @@ final class IconModel: ObservableObject {
     // MARK: - 输入
 
     func openPanel() {
+        let l10n = L10n.shared
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        panel.prompt = "选择"
-        panel.message = "选择一张图片作为图标来源"
+        panel.title = l10n.s("选择图片")
+        panel.prompt = l10n.s("选择")
+        panel.message = l10n.s("选择图片作为图标来源")
         if panel.runModal() == .OK, let url = panel.url {
             load(url: url)
         }
@@ -72,14 +73,12 @@ final class IconModel: ObservableObject {
 
     func load(url: URL) {
         guard let image = ImageLoader.load(from: url) else {
-            message = "无法读取这张图片：\(url.lastPathComponent)"
-            isError = true
+            notice = .loadFailed(url.lastPathComponent)
             return
         }
         source = image
         sourceName = url.lastPathComponent
-        message = nil
-        isError = false
+        notice = nil
         render()
     }
 
@@ -124,17 +123,18 @@ final class IconModel: ObservableObject {
 
     func exportICNS() {
         guard let source else { return }
+        let l10n = L10n.shared
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "icns") ?? .data]
         let base = (sourceName as NSString).deletingPathExtension
         panel.nameFieldStringValue = (base.isEmpty ? "AppIcon" : base) + ".icns"
         panel.canCreateDirectories = true
-        panel.prompt = "导出"
+        panel.title = l10n.s("导出 .icns")
+        panel.prompt = l10n.s("导出")
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let settings = self.settings
-        message = "正在导出…"
-        isError = false
+        notice = .exporting
         Task {
             let error: Error? = await Task.detached(priority: .userInitiated) {
                 do {
@@ -145,11 +145,9 @@ final class IconModel: ObservableObject {
                 }
             }.value
             if let error {
-                isError = true
-                message = "导出失败：\(error.localizedDescription)"
+                notice = .exportFailed(error.localizedDescription)
             } else {
-                isError = false
-                message = "已导出 \(url.lastPathComponent)（10 个尺寸：16 – 1024 px）"
+                notice = .exported(url.lastPathComponent)
             }
         }
     }

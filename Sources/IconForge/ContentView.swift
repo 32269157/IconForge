@@ -4,6 +4,20 @@ import AppKit
 
 struct ContentView: View {
     @EnvironmentObject private var model: IconModel
+    private let l10n = L10n.shared
+    @State private var panBase: (x: Double, y: Double)?
+
+    /// 预览区边长（pt），与下方缩略图网格同宽
+    private let previewSize: CGFloat = 400
+
+    /// 预览中图标主体的显示边长：用于把拖动距离换算成偏移比例
+    private var previewBodySide: CGFloat {
+        previewSize * IconGeometry.bodySide / IconGeometry.canvas
+    }
+
+    private var hasOffset: Bool {
+        model.settings.offsetX != 0 || model.settings.offsetY != 0
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -39,12 +53,14 @@ struct ContentView: View {
                         .resizable()
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
-                        .frame(width: 400, height: 400)
+                        .frame(width: previewSize, height: previewSize)
+                        .gesture(panGesture)
+                        .help(l10n.s("也可直接在预览图上拖动"))
                 } else {
                     emptyState
                 }
             }
-            .frame(width: 400, height: 400)
+            .frame(width: previewSize, height: previewSize)
             .overlay {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
@@ -78,17 +94,40 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// 在预览图上直接拖动来移动图片（上下左右均可）
+    private var panGesture: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .local)
+            .onChanged { value in
+                guard model.source != nil else { return }
+                let base: (x: Double, y: Double)
+                if let panBase {
+                    base = panBase
+                } else {
+                    base = (model.settings.offsetX, model.settings.offsetY)
+                    panBase = base
+                }
+                // 预览里图标主体边长为 previewBodySide 点，对应偏移比例 1.0
+                let nx = base.x + Double(value.translation.width / previewBodySide)
+                let ny = base.y + Double(value.translation.height / previewBodySide)
+                model.settings.offsetX = IconGeometry.clampedPan((nx * 1000).rounded() / 1000)
+                model.settings.offsetY = IconGeometry.clampedPan((ny * 1000).rounded() / 1000)
+            }
+            .onEnded { _ in
+                panBase = nil
+            }
+    }
+
     private var emptyState: some View {
         VStack(spacing: 12) {
             Image(systemName: "square.and.arrow.down")
                 .font(.system(size: 38, weight: .light))
                 .foregroundStyle(.secondary)
-            Text("把图片拖到这里")
+            Text(l10n.s("把图片拖到这里"))
                 .font(.title3.weight(.semibold))
-            Text("支持 PNG、JPG、HEIC、WebP、TIFF、GIF、BMP")
+            Text(l10n.s("支持 PNG、JPG、HEIC、WebP、TIFF、GIF、BMP"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Button("选择图片…") { model.openPanel() }
+            Button(l10n.s("选择图片…")) { model.openPanel() }
                 .padding(.top, 4)
         }
     }
@@ -108,14 +147,14 @@ struct ContentView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                     } else {
-                        Text("图片转 macOS 图标")
+                        Text(l10n.s("图片转 macOS 图标"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.bottom, 2)
 
-                section("图标形状") {
+                section(l10n.s("图标形状")) {
                     Picker("", selection: $model.settings.shape) {
                         ForEach(IconShape.allCases) { shape in
                             Text(shape.title).tag(shape)
@@ -126,7 +165,7 @@ struct ContentView: View {
                     .controlSize(.small)
                 }
 
-                section("填充方式") {
+                section(l10n.s("填充方式")) {
                     Picker("", selection: $model.settings.fill) {
                         ForEach(FillMode.allCases) { mode in
                             Text(mode.title).tag(mode)
@@ -137,23 +176,62 @@ struct ContentView: View {
                     .controlSize(.small)
                 }
 
-                section("缩放") {
+                section(l10n.s("缩放")) {
                     HStack(spacing: 10) {
                         // 不用 step 参数（macOS 上会画出一排刻度线，看起来像一根黑线）；
-                        // 改在绑定里取整到 1%，滑块连续顺滑且数值干净
+                        // 滑块位置 -1...1 采用分段线性映射：0 居中对应 100%，左端 50%，右端 200%
                         Slider(value: Binding(
-                            get: { model.settings.zoom },
-                            set: { model.settings.zoom = ($0 * 100).rounded() / 100 }
-                        ), in: 0.5...2.0)
-                        .help("100% 为原始大小，可缩小或放大")
+                            get: { zoomToSlider(model.settings.zoom) },
+                            set: { model.settings.zoom = sliderToZoom($0) }
+                        ), in: -1...1)
+                        .help(l10n.s("100% 为原始大小，可缩小或放大"))
                         Text("\(Int((model.settings.zoom * 100).rounded()))%")
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
-                            .frame(width: 44, alignment: .trailing)
+                            .frame(width: 46, alignment: .trailing)
                     }
                 }
 
-                section("背景") {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text(l10n.s("位置"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(l10n.s("重置")) {
+                            model.settings.offsetX = 0
+                            model.settings.offsetY = 0
+                        }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        .disabled(!hasOffset)
+                        .opacity(hasOffset ? 1 : 0.35)
+                    }
+                    VStack(spacing: 8) {
+                        offsetRow(
+                            icon: "arrow.left.and.right",
+                            help: l10n.s("水平"),
+                            value: Binding(
+                                get: { model.settings.offsetX },
+                                set: { model.settings.offsetX = IconGeometry.clampedPan(($0 * 100).rounded() / 100) }
+                            )
+                        )
+                        offsetRow(
+                            icon: "arrow.up.and.down",
+                            help: l10n.s("垂直"),
+                            value: Binding(
+                                get: { model.settings.offsetY },
+                                set: { model.settings.offsetY = IconGeometry.clampedPan(($0 * 100).rounded() / 100) }
+                            )
+                        )
+                    }
+                    Text(l10n.s("也可直接在预览图上拖动"))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                section(l10n.s("背景")) {
                     Picker("", selection: $model.settings.background) {
                         ForEach(BackgroundMode.allCases) { mode in
                             Text(mode.title).tag(mode)
@@ -167,20 +245,20 @@ struct ContentView: View {
                     case .transparent:
                         EmptyView()
                     case .solid:
-                        ColorPicker("背景色", selection: colorBinding(\.primary), supportsOpacity: true)
+                        ColorPicker(l10n.s("背景色"), selection: colorBinding(\.primary), supportsOpacity: true)
                             .font(.callout)
                     case .gradient:
-                        ColorPicker("顶部色", selection: colorBinding(\.primary), supportsOpacity: true)
+                        ColorPicker(l10n.s("顶部色"), selection: colorBinding(\.primary), supportsOpacity: true)
                             .font(.callout)
-                        ColorPicker("底部色", selection: colorBinding(\.secondary), supportsOpacity: true)
+                        ColorPicker(l10n.s("底部色"), selection: colorBinding(\.secondary), supportsOpacity: true)
                             .font(.callout)
                     }
                 }
 
                 Toggle(isOn: $model.settings.gloss) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("玻璃质感")
-                        Text("macOS 27 风格高光、边缘与投影")
+                        Text(l10n.s("玻璃质感"))
+                        Text(l10n.s("macOS 27 风格高光、边缘与投影"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -194,7 +272,7 @@ struct ContentView: View {
                     Button {
                         model.exportICNS()
                     } label: {
-                        Label("导出 .icns", systemImage: "square.and.arrow.up")
+                        Label(l10n.s("导出 .icns"), systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
                     }
                     .controlSize(.large)
@@ -204,19 +282,19 @@ struct ContentView: View {
                     Button {
                         model.openPanel()
                     } label: {
-                        Label("选择图片…", systemImage: "photo")
+                        Label(l10n.s("选择图片…"), systemImage: "photo")
                             .frame(maxWidth: .infinity)
                     }
                     .controlSize(.large)
 
-                    if let message = model.message {
-                        Text(message)
+                    if let notice = model.notice {
+                        Text(notice.text(l10n))
                             .font(.caption)
-                            .foregroundStyle(model.isError ? Color.red : Color.secondary)
+                            .foregroundStyle(notice.isError ? Color.red : Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    Text("输出 10 个尺寸：16 / 32 / 64 / 128 / 256 / 512 / 1024 px · Apple Silicon")
+                    Text(l10n.s("输出 10 个尺寸：16 / 32 / 64 / 128 / 256 / 512 / 1024 px · Apple Silicon"))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -226,6 +304,40 @@ struct ContentView: View {
         }
         .frame(width: 340)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func offsetRow(icon: String, help: String, value: Binding<Double>) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+                .help(help)
+            Slider(value: value, in: -0.5...0.5)
+                .help(help)
+            Text(signedPercent(value.wrappedValue))
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 46, alignment: .trailing)
+        }
+    }
+
+    /// 缩放值 → 滑块位置（-1...1）：100% 对应 0（正中），50% 对应 -1，200% 对应 +1
+    private func zoomToSlider(_ zoom: Double) -> Double {
+        let z = Double(IconGeometry.clampedZoom(zoom))
+        return z >= 1 ? (z - 1) : (z - 1) * 2
+    }
+
+    /// 滑块位置 → 缩放值：左半段 50%–100% 线性，右半段 100%–200% 线性，取整到 1%
+    private func sliderToZoom(_ position: Double) -> Double {
+        let t = min(max(position, -1), 1)
+        let z = t >= 0 ? (1 + t) : (1 + t * 0.5)
+        return (z * 100).rounded() / 100
+    }
+
+    private func signedPercent(_ value: Double) -> String {
+        let p = Int((value * 100).rounded())
+        return p == 0 ? "0%" : String(format: "%+d%%", p)
     }
 
     @ViewBuilder

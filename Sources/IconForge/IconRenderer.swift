@@ -22,15 +22,32 @@ enum IconGeometry {
 
     /// 缩放范围：50% ~ 200%
     static let zoomRange: ClosedRange<Double> = 0.5...2.0
+    /// 位置偏移范围：-50% ~ +50%（以图标主体边长为基准）
+    static let panRange: ClosedRange<Double> = -0.5...0.5
 
     static func clampedZoom(_ zoom: Double) -> CGFloat {
         CGFloat(min(max(zoom, zoomRange.lowerBound), zoomRange.upperBound))
     }
 
-    /// 以容器中心为基准，按缩放系数得到图片绘制区域
+    static func clampedPan(_ value: Double) -> Double {
+        min(max(value, panRange.lowerBound), panRange.upperBound)
+    }
+
+    /// 以容器中心为基准，按缩放系数得到图片的基准区域
     static func zoomedRect(in container: CGRect, zoom: CGFloat) -> CGRect {
         let side = container.width * zoom
         return CGRect(x: container.midX - side / 2, y: container.midY - side / 2, width: side, height: side)
+    }
+
+    /// 图片实际绘制区域：先按缩放得到基准区域，再按位置偏移平移（CG 坐标 y 向上，offsetY 正值表示向下）
+    static func imageRect(in container: CGRect, zoom: CGFloat, offsetX: Double, offsetY: Double) -> CGRect {
+        let base = zoomedRect(in: container, zoom: zoom)
+        let dx = CGFloat(clampedPan(offsetX)) * container.width
+        let dy = -CGFloat(clampedPan(offsetY)) * container.height
+        // 取整到整像素，保证落在像素网格上减少插值误差
+        let snappedX = (base.origin.x + dx).rounded(.toNearestOrEven)
+        let snappedY = (base.origin.y + dy).rounded(.toNearestOrEven)
+        return CGRect(x: snappedX, y: snappedY, width: base.width, height: base.height)
     }
 
     static func bodyRect(for shape: IconShape) -> CGRect {
@@ -125,7 +142,12 @@ enum IconRenderer {
             }
 
             let zoom = IconGeometry.clampedZoom(settings.zoom)
-            let imageRect = IconGeometry.zoomedRect(in: canvas, zoom: zoom)
+            let imageRect = IconGeometry.imageRect(
+                in: canvas,
+                zoom: zoom,
+                offsetX: settings.offsetX,
+                offsetY: settings.offsetY
+            )
             if zoom < 0.999 {
                 let radius = imageRect.width * IconGeometry.cornerRadiusRatio
                 let clip = RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: imageRect).cgPath
@@ -245,9 +267,14 @@ enum IconRenderer {
             }
         }
 
-        // 图片（缩小时按内缩形状裁成圆角窗；放大时由主体形状裁剪）
+        // 图片（缩小时按内缩形状裁成圆角窗；放大时由主体形状裁剪；可再叠加位置偏移）
         let zoom = IconGeometry.clampedZoom(settings.zoom)
-        let imageRect = IconGeometry.zoomedRect(in: body, zoom: zoom)
+        let imageRect = IconGeometry.imageRect(
+            in: body,
+            zoom: zoom,
+            offsetX: settings.offsetX,
+            offsetY: settings.offsetY
+        )
         if zoom < 0.999 {
             let clipPath = IconGeometry.path(in: imageRect, shape: settings.shape)
             ctx.saveGState()

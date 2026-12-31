@@ -4,7 +4,7 @@ import AppKit
 
 /// 无界面模式：用于构建脚本生成 App 图标与命令行自测
 ///   IconForge --make-appicon <out.icns>
-///   IconForge --export <input-image> <out.icns> [--shape mac27|fullBleed|circle|rectangle] [--bg transparent|solid|gradient] [--fill cover|fit] [--zoom 1.2] [--nogloss]
+///   IconForge --export <input-image> <out.icns> [--shape mac27|fullBleed|circle|rectangle] [--bg transparent|solid|gradient] [--fill cover|fit] [--zoom 1.2] [--offset-x 0.1] [--offset-y -0.05] [--nogloss]
 ///   （--inset 为旧参数，仍兼容：zoom = 1 - 2 × inset）
 enum CLI {
     static func runIfRequested() -> Bool {
@@ -43,6 +43,12 @@ enum CLI {
             } else if let inset = value(of: "--inset", in: args), let parsed = Double(inset) {
                 settings.zoom = 1 - 2 * parsed
             }
+            if let ox = value(of: "--offset-x", in: args), let parsed = Double(ox) {
+                settings.offsetX = IconGeometry.clampedPan(parsed)
+            }
+            if let oy = value(of: "--offset-y", in: args), let parsed = Double(oy) {
+                settings.offsetY = IconGeometry.clampedPan(parsed)
+            }
             if args.contains("--nogloss") { settings.gloss = false }
 
             do {
@@ -62,11 +68,23 @@ enum CLI {
             Task { @MainActor in
                 let model = IconModel()
                 if let inputURL { model.load(url: inputURL) }
+                if let shape = value(of: "--shape", in: args), let parsed = IconShape(rawValue: shape) {
+                    model.settings.shape = parsed
+                }
+                if let zoom = value(of: "--zoom", in: args), let parsed = Double(zoom) {
+                    model.settings.zoom = parsed
+                }
+                if let ox = value(of: "--offset-x", in: args), let parsed = Double(ox) {
+                    model.settings.offsetX = parsed
+                }
+                if let oy = value(of: "--offset-y", in: args), let parsed = Double(oy) {
+                    model.settings.offsetY = parsed
+                }
                 let view = ContentView()
                     .environmentObject(model)
-                    .frame(width: 980, height: 700)
+                    .frame(width: 980, height: 720)
                 let hosting = NSHostingView(rootView: view)
-                hosting.frame = NSRect(x: 0, y: 0, width: 980, height: 700)
+                hosting.frame = NSRect(x: 0, y: 0, width: 980, height: 720)
                 let window = NSWindow(
                     contentRect: hosting.frame,
                     styleMask: [.borderless],

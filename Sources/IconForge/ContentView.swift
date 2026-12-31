@@ -139,8 +139,13 @@ struct ContentView: View {
 
                 section("缩放") {
                     HStack(spacing: 10) {
-                        Slider(value: $model.settings.zoom, in: 0.5...2.0, step: 0.01)
-                            .help("100% 为原始大小，可缩小或放大")
+                        // 不用 step 参数（macOS 上会画出一排刻度线，看起来像一根黑线）；
+                        // 改在绑定里取整到 1%，滑块连续顺滑且数值干净
+                        Slider(value: Binding(
+                            get: { model.settings.zoom },
+                            set: { model.settings.zoom = ($0 * 100).rounded() / 100 }
+                        ), in: 0.5...2.0)
+                        .help("100% 为原始大小，可缩小或放大")
                         Text("\(Int((model.settings.zoom * 100).rounded()))%")
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
